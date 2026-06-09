@@ -1,0 +1,133 @@
+# ============================================================
+# devin.toml — Devin AI Project Configuration
+# ============================================================
+# Place this file in the root of your repository.
+# Devin will use it to understand the project structure,
+# how to run the application, and how to test it.
+# ============================================================
+
+[project]
+name = "devin-ai-multi-agent-error-pipeline"
+description = "6-Agent sequential error analysis pipeline for DevOps automation"
+language = "python"
+framework = "flask"
+
+[setup]
+# Commands Devin runs to set up the environment
+commands = [
+    "python -m venv .venv",
+    "source .venv/bin/activate",
+    "pip install -r requirements.txt",
+    "cp .env.example .env",
+    "mkdir -p logs/application logs/pipeline_runs logs/agent_runs",
+    "mkdir -p knowledge_base",
+]
+
+[run]
+# How to start the application
+command = "python app.py"
+port = 5050
+env_file = ".env"
+
+[test]
+# How to run tests
+command = "python -m pytest tests/ -v"
+# Quick smoke test (no real credentials needed)
+smoke_test = "curl -s http://localhost:5050/api/health | python -m json.tool"
+
+[knowledge_base]
+# Devin should look here for KB articles
+path = "./knowledge_base"
+formats = ["*.md", "*.txt", "*.json"]
+# Devin: index these files for Agent 6 to use during KB lookup
+
+[agents]
+# Agent descriptions for Devin's understanding
+[[agents.agent]]
+id = 1
+name = "EmailReader"
+file = "agents/agent1_email_reader.py"
+description = "Connects to IMAP mailbox, fetches unread error-alert emails"
+input = "IMAP mailbox"
+output = "ctx.raw_email"
+
+[[agents.agent]]
+id = 2
+name = "MetadataParser"
+file = "agents/agent2_metadata_parser.py"
+description = "Uses LLM to extract structured metadata from email body"
+input = "ctx.raw_email"
+output = "ctx.parsed_metadata"
+
+[[agents.agent]]
+id = 3
+name = "LogRetriever"
+file = "agents/agent3_log_retriever.py"
+description = "Reads log storage (local/S3/Azure) and retrieves relevant log window"
+input = "ctx.parsed_metadata"
+output = "ctx.retrieved_logs"
+
+[[agents.agent]]
+id = 4
+name = "ErrorAnalyser"
+file = "agents/agent4_error_analyser.py"
+description = "LLM-powered deep error analysis — root cause, pattern, severity"
+input = "ctx.retrieved_logs + ctx.parsed_metadata"
+output = "ctx.error_analysis"
+
+[[agents.agent]]
+id = 5
+name = "CodeInvestigator"
+file = "agents/agent5_code_investigator.py"
+description = "Reads repo source files and pinpoints bug location + fix hint"
+input = "ctx.error_analysis"
+output = "ctx.code_investigation"
+
+[[agents.agent]]
+id = 6
+name = "KBRecommender"
+file = "agents/agent6_kb_recommender.py"
+description = "KB lookup, recommendation generation, and multi-channel notification"
+input = "ctx.error_analysis + ctx.code_investigation"
+output = "ctx.recommendation + ctx.notification_results"
+
+[api_endpoints]
+health         = "GET  /api/health"
+run_pipeline   = "POST /api/pipeline/run"
+run_test       = "POST /api/pipeline/run-test"
+pipeline_status = "GET /api/pipeline/<id>/status"
+pipeline_list  = "GET  /api/pipeline/list"
+run_agent      = "POST /api/agents/<n>/run"
+webhook_alert  = "POST /api/webhook/alert"
+kb_list        = "GET  /api/kb/list"
+kb_add         = "POST /api/kb/add"
+
+[devin_instructions]
+# Instructions specifically for Devin AI
+primary_task = """
+This is a 6-agent sequential pipeline. Your job when testing:
+1. Ensure all agents run in sequence (1→2→3→4→5→6).
+2. Use POST /api/pipeline/run-test to test without real email credentials.
+3. Each agent passes a PipelineContext object to the next.
+4. Check /api/pipeline/list to see pipeline run history.
+5. KB articles in ./knowledge_base/ are auto-loaded by Agent 6.
+"""
+
+environment_variables = """
+Critical variables to set in .env:
+- ANTHROPIC_API_KEY: Required for LLM analysis in agents 2,4,5,6
+- EMAIL_IMAP_*: Required for Agent 1 (real email mode)
+- SLACK_BOT_TOKEN: Required for Slack notifications
+- TEAMS_WEBHOOK_URL: Required for Teams notifications
+- EMAIL_SMTP_*: Required for email notifications
+- LOG_STORAGE_LOCAL_PATH: Path where application logs are stored
+"""
+
+test_flow = """
+Quick test without credentials:
+  curl -X POST http://localhost:5050/api/pipeline/run-test \
+    -H 'Content-Type: application/json' \
+    -d '{}'
+
+This uses a built-in mock email of a PaymentService DB timeout error.
+"""
